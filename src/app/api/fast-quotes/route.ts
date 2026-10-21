@@ -2,21 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth-options'
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return 'XX'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[1][0]).toUpperCase()
-}
-
-async function generateFastQuoteNumber(userName: string, userId: string): Promise<string> {
-  const year = new Date().getFullYear().toString().slice(-2)
-  const initials = getInitials(userName)
-  const count = await prisma.fastQuote.count({ where: { createdById: userId } })
-  const seq = String(count + 1).padStart(4, '0')
-  return `TP${initials}${year}${seq}`
-}
+import { createQuoteWithNumber, fastQuoteNumber } from '@/lib/quoteNumber'
 
 function calcTotal(body: any): number {
   const flete = Array.isArray(body.items)
@@ -71,16 +57,11 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const quoteNumber = await generateFastQuoteNumber(
-      session.user.name ?? 'Admin',
-      session.user.id
-    )
-
     const total = calcTotal(body)
 
-    const quote = await prisma.fastQuote.create({
+    const quote = await createQuoteWithNumber(async () => prisma.fastQuote.create({
       data: {
-        quoteNumber,
+        quoteNumber:    await fastQuoteNumber(session.user.name ?? 'Admin'),
         cliente:        body.cliente,
         direccion:      body.direccion        || null,
         medidaLargo:    body.medidaLargo      ?? null,
@@ -105,7 +86,7 @@ export async function POST(req: NextRequest) {
         createdById:    session.user.id       || null,
         assignedToId:   body.assignedToId     || null,
       },
-    })
+    }))
 
     return NextResponse.json(quote, { status: 201 })
   } catch (error: any) {

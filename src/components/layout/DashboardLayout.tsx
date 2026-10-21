@@ -64,6 +64,7 @@ import {
   Schedule,
   Paid,
   Leaderboard,
+  AllInbox,
 } from '@mui/icons-material'
 import { UserRole } from '@/types'
 import { LoginSuccessPopup } from '@/components/ui/LoginSuccessPopup'
@@ -149,6 +150,43 @@ const menuSections: MenuSection[] = [
         label: 'Almacenes / Citas',
         icon: <EventAvailable />,
         path: '/dashboard/almacenes',
+        roles: ['ADMIN', 'WORKER'],
+      },
+    ],
+  },
+  {
+    id: 'contenedores',
+    label: 'Contenedores',
+    items: [
+      {
+        id: 'contenedores-global',
+        label: 'Contenedores',
+        icon: <ViewInAr />,
+        path: '/dashboard/freight/containers',
+        roles: ['ADMIN', 'WORKER'],
+      },
+      {
+        id: 'contenedores-clientes',
+        label: 'Contenedores de Clientes',
+        icon: <DirectionsBoat />,
+        path: '/dashboard/contenedores-clientes',
+        roles: ['ADMIN', 'WORKER'],
+      },
+      {
+        // El mismo módulo para el cliente de empresa: solo ve los suyos (API con alcance).
+        id: 'mis-contenedores',
+        label: 'Mis Contenedores',
+        icon: <DirectionsBoat />,
+        path: '/dashboard/contenedores-clientes',
+        roles: ['BUSINESS_USER'],
+      },
+      {
+        // Carga suelta de un cliente (de la bodega de TP o de otro agente) con
+        // su aviso de llegada.
+        id: 'lcl-clientes',
+        label: 'LCL de Clientes',
+        icon: <AllInbox />,
+        path: '/dashboard/lcl-clientes',
         roles: ['ADMIN', 'WORKER'],
       },
     ],
@@ -871,6 +909,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       ['/dashboard/carga', 'Gestión de Carga'],
       ['/dashboard/admin-carga', 'Administración de Carga'],
       ['/dashboard/gestion-contenedor', 'Gestión Contenedor'],
+      ['/dashboard/contenedores-clientes', userRole === 'ADMIN' || userRole === 'WORKER' ? 'Contenedores de Clientes' : 'Mis Contenedores'],
+      ['/dashboard/lcl-clientes', 'LCL de Clientes'],
+      ['/dashboard/freight/containers', 'Contenedores — Vista Global'],
       ['/dashboard/contenedor', 'Gestión de Contenedores'],
       ['/dashboard/cotizaciones/nueva-quote', 'Nueva Cotización Logística'],
       ['/dashboard/cotizaciones/nueva-fast-quote', 'Nueva Fast Quote'],

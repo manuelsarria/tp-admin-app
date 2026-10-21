@@ -43,6 +43,7 @@ import {
   Assignment,
   CheckCircle,
   QrCode2,
+  Send,
 } from '@mui/icons-material'
 
 interface LclBooking {
@@ -413,6 +414,9 @@ export function LclBookingList({ origin = 'CHINA' }: { origin?: 'CHINA' | 'PANAM
           setPickupDialog(true)
         }}>
           <CheckCircle fontSize="small" sx={{ mr: 1, color: '#10B981' }} /> Gestionar Retiro
+        </MenuItem>
+        <MenuItem onClick={() => { router.push(`/dashboard/lcl-clientes?booking=${selectedId}`); closeMenu() }}>
+          <Send fontSize="small" sx={{ mr: 1 }} /> LCL de cliente + aviso de llegada
         </MenuItem>
         <MenuItem sx={{ color: 'error.main' }} onClick={() => setDeleteDialog(true)}>
           <Delete fontSize="small" sx={{ mr: 1 }} /> Eliminar

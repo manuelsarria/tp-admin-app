@@ -10,7 +10,7 @@ import {
 } from '@mui/material'
 import {
   Email, Warning, CheckCircle, Schedule, Edit, Send, Close,
-  DirectionsBoat,
+  DirectionsBoat, Add,
 } from '@mui/icons-material'
 
 interface Booking {
@@ -20,7 +20,8 @@ interface Booking {
   clientType: string | null
   clientName: string
   clientEmail: string | null
-  packages: number
+  clientEmails?: string[]
+  packages: number | null
   grossWeightKg: number | null
   cbm: number | null
   description: string | null
@@ -29,6 +30,7 @@ interface Booking {
 
 interface Container {
   id: string
+  kind?: 'MBL' | 'DIRECTO'
   mblNumber: string
   containerNumber: string | null
   containerType: string | null
@@ -45,11 +47,16 @@ interface Container {
 const STATUS_LABELS: Record<string, string> = {
   OPEN: 'Abierto', LOADING: 'Cargando', CLOSED: 'Cerrado',
   IN_TRANSIT: 'En Tránsito', ARRIVED: 'Llegado', COMPLETED: 'Completado',
+  BOOKED: 'Reservado', LOADED: 'Cargado en origen', CUSTOMS: 'En Aduana', RELEASED: 'Liberado', DELIVERED: 'Entregado',
 }
 const STATUS_COLORS: Record<string, string> = {
   OPEN: '#3B82F6', LOADING: '#F59E0B', CLOSED: '#6B7280',
   IN_TRANSIT: '#0066CC', ARRIVED: '#10B981', COMPLETED: '#059669',
+  BOOKED: '#64748B', LOADED: '#8B5CF6', CUSTOMS: '#F97316', RELEASED: '#10B981', DELIVERED: '#059669',
 }
+
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
+const emailsOf = (b: Booking) => b.clientEmails ?? (b.clientEmail ? [b.clientEmail] : [])
 
 const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
@@ -65,6 +72,10 @@ export default function BoletinPage() {
   const [editEta, setEditEta] = useState('')
   const [sending, setSending] = useState(false)
   const [snackMsg, setSnackMsg] = useState('')
+  // Correos por línea (bookingId → correos), editables antes de enviar
+  const [emails, setEmails] = useState<Record<string, string[]>>({})
+  const [nuevo, setNuevo] = useState<Record<string, string>>({})
+  const [emailError, setEmailError] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -83,37 +94,35 @@ export default function BoletinPage() {
     setSendContainer(c)
     setEditEtd(c.etd ? c.etd.split('T')[0] : '')
     setEditEta(c.eta ? c.eta.split('T')[0] : '')
+    setEmails(Object.fromEntries(c.bookings.map(b => [b.id, emailsOf(b)])))
+    setNuevo({})
+    setEmailError({})
   }
+
+  const quitarEmail = (id: string, e: string) => setEmails(m => ({ ...m, [id]: (m[id] || []).filter(x => x !== e) }))
+  // Acepta varios a la vez separados por coma, punto y coma o espacio
+  const agregarEmail = (id: string) => {
+    const parts = (nuevo[id] || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean)
+    if (!parts.length) return
+    const malos = parts.filter(x => !EMAIL_RE.test(x))
+    if (malos.length) { setEmailError(m => ({ ...m, [id]: `Correo inválido: ${malos.join(', ')}` })); return }
+    setEmails(m => ({ ...m, [id]: Array.from(new Set([...(m[id] || []), ...parts])) }))
+    setNuevo(m => ({ ...m, [id]: '' }))
+    setEmailError(m => ({ ...m, [id]: '' }))
+  }
+  const totalDestinatarios = new Set(Object.values(emails).flat()).size
 
   const handleSend = async () => {
     if (!sendContainer) return
     setSending(true)
 
-    // Update ETD/ETA if changed
+    // El servidor guarda las fechas corregidas, arma los destinatarios y manda
+    // a cada cliente solo sus líneas (ver src/lib/boletin.ts).
     const etdChanged = editEtd !== (sendContainer.etd?.split('T')[0] || '')
     const etaChanged = editEta !== (sendContainer.eta?.split('T')[0] || '')
-    if (etdChanged || etaChanged) {
-      await fetch(`/api/lcl-containers/${sendContainer.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(etdChanged && { etd: editEtd ? new Date(editEtd).toISOString() : null }),
-          ...(etaChanged && { eta: editEta ? new Date(editEta).toISOString() : null }),
-        }),
-      })
-    }
 
-    // Get unique recipients with email
-    const recipientMap = new Map<string, { name: string; email: string }>()
-    for (const b of sendContainer.bookings) {
-      if (b.clientEmail && !recipientMap.has(b.clientEmail)) {
-        recipientMap.set(b.clientEmail, { name: b.clientName, email: b.clientEmail })
-      }
-    }
-    const recipients = [...recipientMap.values()]
-
-    if (recipients.length === 0) {
-      setSnackMsg('No hay clientes con email para notificar')
+    if (totalDestinatarios === 0) {
+      setSnackMsg('Agrega al menos un correo para enviar el boletín')
       setSending(false)
       return
     }
@@ -124,26 +133,23 @@ export default function BoletinPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           containerId: sendContainer.id,
-          containerNumber: sendContainer.containerNumber,
-          mblNumber: sendContainer.mblNumber,
-          vessel: sendContainer.vessel,
-          etd: editEtd || sendContainer.etd,
-          eta: editEta || sendContainer.eta,
-          status: sendContainer.status,
-          recipients,
-          bookings: sendContainer.bookings.map(b => ({
-            hblNumber: b.hblNumber, clientName: b.clientName,
-            packages: b.packages, cbm: b.cbm, description: b.description,
-          })),
+          ...(etdChanged && { etd: editEtd || null }),
+          ...(etaChanged && { eta: editEta || null }),
+          recipients: emails,
         }),
       })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Error al enviar boletín')
+      }
       const data = await res.json()
       const sent = data.results?.filter((r: any) => r.success).length || 0
-      setSnackMsg(`Boletín enviado a ${sent} cliente(s)`)
+      const failed = (data.results?.length || 0) - sent
+      setSnackMsg(`Boletín enviado a ${sent} correo(s)${failed ? ` · ${failed} con error` : ''}`)
       setSendContainer(null)
       load()
-    } catch {
-      setSnackMsg('Error al enviar boletín')
+    } catch (e: any) {
+      setSnackMsg(e.message || 'Error al enviar boletín')
     } finally {
       setSending(false)
     }
@@ -154,11 +160,11 @@ export default function BoletinPage() {
   return (
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
-        <Email sx={{ color: '#FACC15', fontSize: 28 }} />
-        <Typography variant="h5" sx={{ fontWeight: 700, color: '#0A0A0A' }}>Boletín Semanal de Contenedores</Typography>
+        <Email sx={{ color: '#CA8A04', fontSize: 28 }} />
+        <Typography variant="h5" sx={{ fontWeight: 700, color: 'text.primary' }}>Boletín Semanal de Contenedores</Typography>
       </Box>
       <Typography variant="body2" sx={{ color: '#6B7280', mb: 3 }}>
-        Envía actualizaciones semanales a los clientes sobre el estado de sus contenedores LCL.
+        Envía actualizaciones semanales a los clientes sobre el estado de sus contenedores. Cada cliente recibe solo su propia carga.
       </Typography>
 
       {/* Pending alert */}
@@ -172,14 +178,14 @@ export default function BoletinPage() {
 
       {/* Container Cards */}
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress sx={{ color: '#FACC15' }} /></Box>
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress sx={{ color: '#CA8A04' }} /></Box>
       ) : containers.length === 0 ? (
         <Alert severity="info">No hay contenedores activos.</Alert>
       ) : (
         <Box sx={{ display: 'grid', gap: 3 }}>
           {containers.map(c => {
             const pending = isPending(c)
-            const recipientCount = new Set(c.bookings.filter(b => b.clientEmail).map(b => b.clientEmail)).size
+            const recipientCount = new Set(c.bookings.flatMap(b => b.clientEmails ?? (b.clientEmail ? [b.clientEmail] : []))).size
 
             return (
               <Card key={c.id} sx={{
@@ -191,8 +197,8 @@ export default function BoletinPage() {
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 2 }}>
                     <Box>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
-                        <DirectionsBoat sx={{ color: '#FACC15', fontSize: 22 }} />
-                        <Typography sx={{ fontWeight: 800, fontSize: '1.1rem', color: '#0A0A0A' }}>
+                        <DirectionsBoat sx={{ color: 'text.primary', fontSize: 22 }} />
+                        <Typography sx={{ fontWeight: 800, fontSize: '1.1rem', color: 'text.primary' }}>
                           {c.containerNumber || c.mblNumber}
                         </Typography>
                         <Chip label={STATUS_LABELS[c.status] || c.status} size="small" sx={{
@@ -201,13 +207,13 @@ export default function BoletinPage() {
                         {pending && <Chip icon={<Warning sx={{ fontSize: 14 }} />} label="Pendiente" size="small" sx={{ bgcolor: '#FEF3C7', color: '#92400E', fontWeight: 600 }} />}
                       </Box>
                       <Typography variant="body2" sx={{ color: '#6B7280', fontSize: '0.85rem' }}>
-                        MBL: {c.mblNumber} {c.vessel && `• ${c.vessel}`} {c.voyage && `V.${c.voyage}`}
+                        {c.kind === 'DIRECTO' ? 'BL' : 'MBL'}: {c.mblNumber} {c.vessel && `• ${c.vessel}`} {c.voyage && `V.${c.voyage}`}{c.kind === 'DIRECTO' && ' • Contenedor directo'}
                       </Typography>
                       <Box sx={{ display: 'flex', gap: 3, mt: 0.5 }}>
-                        <Typography variant="body2" sx={{ color: '#A8A29E', fontSize: '0.85rem' }}>
+                        <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
                           <strong>ETD:</strong> {fmtDate(c.etd)}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: '#A8A29E', fontSize: '0.85rem' }}>
+                        <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
                           <strong>ETA:</strong> {fmtDate(c.eta)}
                         </Typography>
                         <Typography variant="body2" sx={{ color: '#9CA3AF', fontSize: '0.82rem' }}>
@@ -220,8 +226,8 @@ export default function BoletinPage() {
                       variant="contained"
                       startIcon={<Send />}
                       onClick={() => openSendDialog(c)}
-                      disabled={recipientCount === 0}
-                      sx={{ bgcolor: '#FACC15', '&:hover': { bgcolor: '#EAB308' }, textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
+                      disabled={c.bookings.length === 0}
+                      sx={{ bgcolor: '#FACC15', color: '#0A0A0A', '&:hover': { bgcolor: '#EAB308' }, textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
                     >
                       Enviar Boletín ({recipientCount})
                     </Button>
@@ -243,15 +249,15 @@ export default function BoletinPage() {
                       <TableBody>
                         {c.bookings.map(b => (
                           <TableRow key={b.id} hover>
-                            <TableCell><Typography sx={{ fontFamily: 'monospace', fontSize: '0.82rem', fontWeight: 600, color: '#FACC15' }}>{b.hblNumber}</Typography></TableCell>
+                            <TableCell><Typography sx={{ fontFamily: 'monospace', fontSize: '0.82rem', fontWeight: 600, color: '#CA8A04' }}>{b.hblNumber}</Typography></TableCell>
                             <TableCell><Typography sx={{ fontSize: '0.83rem', fontWeight: 600 }}>{b.clientName}</Typography></TableCell>
                             <TableCell>
                               {b.clientEmail
-                                ? <Typography sx={{ fontSize: '0.8rem', color: '#A8A29E' }}>{b.clientEmail}</Typography>
+                                ? <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>{(b.clientEmails ?? [b.clientEmail]).join(', ')}</Typography>
                                 : <Chip label="Sin email" size="small" sx={{ fontSize: '0.7rem', bgcolor: '#FEE2E2', color: '#991B1B' }} />
                               }
                             </TableCell>
-                            <TableCell align="center"><Typography sx={{ fontSize: '0.83rem' }}>{b.packages}</Typography></TableCell>
+                            <TableCell align="center"><Typography sx={{ fontSize: '0.83rem' }}>{b.packages ?? '—'}</Typography></TableCell>
                             <TableCell align="center"><Typography sx={{ fontSize: '0.83rem' }}>{b.cbm?.toFixed(3) || '—'}</Typography></TableCell>
                             <TableCell><Typography sx={{ fontSize: '0.8rem', color: '#6B7280', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.description || '—'}</Typography></TableCell>
                           </TableRow>
@@ -269,7 +275,7 @@ export default function BoletinPage() {
       {/* Send Dialog — Preview + Edit dates */}
       <Dialog open={!!sendContainer} onClose={() => setSendContainer(null)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Send sx={{ color: '#FACC15' }} />
+          <Send sx={{ color: '#CA8A04' }} />
           Enviar Boletín — {sendContainer?.containerNumber || sendContainer?.mblNumber}
           <IconButton onClick={() => setSendContainer(null)} sx={{ ml: 'auto' }}><Close /></IconButton>
         </DialogTitle>
@@ -277,7 +283,7 @@ export default function BoletinPage() {
           {sendContainer && (
             <Box sx={{ display: 'grid', gap: 3, mt: 1 }}>
               <Alert severity="info">
-                Revisa y edita las fechas antes de enviar. El boletín se enviará a todos los clientes con email de este contenedor.
+                Revisa las fechas y los correos antes de enviar.
               </Alert>
 
               {/* Editable dates */}
@@ -304,32 +310,59 @@ export default function BoletinPage() {
                 <TextField label="Estado" value={STATUS_LABELS[sendContainer.status] || sendContainer.status} disabled size="small" sx={{ flex: 1, minWidth: 120 }} />
               </Box>
 
-              {/* Recipients preview */}
+              {/* Destinatarios por línea: se pueden quitar o agregar correos */}
               <Box>
-                <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', mb: 1 }}>Destinatarios:</Typography>
-                {(() => {
-                  const seen = new Set<string>()
-                  return sendContainer.bookings.filter(b => {
-                    if (!b.clientEmail || seen.has(b.clientEmail)) return false
-                    seen.add(b.clientEmail)
-                    return true
-                  }).map(b => (
-                    <Chip key={b.clientEmail} label={`${b.clientName} (${b.clientEmail})`} size="small" sx={{ mr: 1, mb: 1 }} />
-                  ))
-                })()}
-                {sendContainer.bookings.filter(b => !b.clientEmail).length > 0 && (
-                  <Typography variant="caption" sx={{ color: '#EF4444', display: 'block', mt: 0.5 }}>
-                    {sendContainer.bookings.filter(b => !b.clientEmail).length} booking(s) sin email de cliente — no recibirán el boletín.
-                  </Typography>
-                )}
+                <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', mb: 0.5 }}>
+                  Destinatarios ({totalDestinatarios} correo{totalDestinatarios === 1 ? '' : 's'})
+                </Typography>
+                <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mb: 1.5 }}>
+                  Quita con la ✕ o agrega correos a cada HBL. Cada correo recibe solo las líneas donde aparece; nadie ve la carga de otro cliente.
+                  Los cambios valen solo para este envío.
+                </Typography>
+                <Box sx={{ display: 'grid', gap: 1.5 }}>
+                  {sendContainer.bookings.map(b => {
+                    const list = emails[b.id] || []
+                    return (
+                      <Box key={b.id} sx={{ border: '1px solid var(--border-soft)', borderRadius: 2, p: 1.5 }}>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <strong style={{ color: '#CA8A04', fontFamily: 'monospace' }}>{b.hblNumber}</strong> — {b.clientName}
+                        </Typography>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1 }}>
+                          {list.length === 0 && (
+                            <Chip label="Sin correo: no recibe el boletín" size="small" sx={{ bgcolor: '#FEE2E2', color: '#991B1B' }} />
+                          )}
+                          {list.map(e => (
+                            <Chip key={e} label={e} size="small" onDelete={() => quitarEmail(b.id, e)} />
+                          ))}
+                        </Box>
+                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                          <TextField
+                            size="small"
+                            placeholder="Agregar correo"
+                            value={nuevo[b.id] || ''}
+                            error={!!emailError[b.id]}
+                            helperText={emailError[b.id] || ''}
+                            onChange={e => { setNuevo(m => ({ ...m, [b.id]: e.target.value })); setEmailError(m => ({ ...m, [b.id]: '' })) }}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); agregarEmail(b.id) } }}
+                            sx={{ flex: 1, maxWidth: 360 }}
+                          />
+                          <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => agregarEmail(b.id)}
+                            disabled={!(nuevo[b.id] || '').trim()} sx={{ textTransform: 'none', mt: 0.25 }}>
+                            Agregar
+                          </Button>
+                        </Box>
+                      </Box>
+                    )
+                  })}
+                </Box>
               </Box>
 
               {/* Bookings summary */}
               <Box>
                 <Typography sx={{ fontWeight: 700, fontSize: '0.9rem', mb: 1 }}>Carga incluida en el boletín:</Typography>
                 {sendContainer.bookings.map(b => (
-                  <Typography key={b.id} variant="body2" sx={{ color: '#A8A29E', fontSize: '0.85rem' }}>
-                    <strong style={{ color: '#FACC15' }}>{b.hblNumber}</strong> — {b.clientName} — {b.packages} bultos — {b.description || '—'}
+                  <Typography key={b.id} variant="body2" sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
+                    <strong style={{ color: '#CA8A04' }}>{b.hblNumber}</strong> — {b.clientName}{b.packages != null && ` — ${b.packages} bultos`} — {b.description || '—'}
                   </Typography>
                 ))}
               </Box>
@@ -341,11 +374,11 @@ export default function BoletinPage() {
           <Button
             variant="contained"
             onClick={handleSend}
-            disabled={sending}
+            disabled={sending || totalDestinatarios === 0 || Object.values(nuevo).some(v => v.trim())}
             startIcon={sending ? <CircularProgress size={16} color="inherit" /> : <Send />}
-            sx={{ bgcolor: '#FACC15', '&:hover': { bgcolor: '#EAB308' } }}
+            sx={{ bgcolor: '#FACC15', color: '#0A0A0A', '&:hover': { bgcolor: '#EAB308' } }}
           >
-            {sending ? 'Enviando...' : 'Enviar Boletín'}
+            {sending ? 'Enviando...' : `Enviar Boletín (${totalDestinatarios})`}
           </Button>
         </DialogActions>
       </Dialog>

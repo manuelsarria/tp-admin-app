@@ -52,6 +52,14 @@ model User {
   // Freight — documentos (MBL, DCME, HBL) que este usuario subió.
   uploadedDocuments Document[] @relation("DocumentUploader")
 
+  trackedContainers      TrackedContainer[]       @relation("TrackedContainerCreatedBy")
+  uploadedCargoPhotos    CargoPhoto[]
+  containerEventsCreated ContainerShipmentEvent[] @relation("ContainerEventCreatedBy")
+  containerDocsUploaded  ContainerDocument[]      @relation("ContainerDocUploadedBy")
+  lclEventsCreated       LclShipmentEvent[]       @relation("LclEventCreatedBy")
+  lclDocsUploaded        LclShipmentDocument[]    @relation("LclDocUploadedBy")
+  lclNoticesSent         LclArrivalNotice[]       @relation("LclNoticeSentBy")
+
   @@index([email])
   @@index([companyId])
   @@map("users")
@@ -136,6 +144,7 @@ model CargoManagement {
   referenceNo     String?                 @unique
   statusHistory   StatusHistory[]
   clients         CargoManagementClient[]
+  photos          CargoPhoto[]
 
   @@index([referenceNo])
   @@index([containerNumber])
@@ -197,6 +206,7 @@ model FclShipment {
   comments            String?
   additionalCode      String?
   pieces              FclShipmentPiece[]
+  photos              CargoPhoto[]
 
   @@index([trackingWarehouse])
   @@index([containerNumber])
@@ -239,9 +249,42 @@ model LclShipment {
   itemType      String? // 'company' or 'user' to distinguish selected type
   userId        String? // ID of the user if itemType is 'user'
 
+  // Módulo "LCL de Clientes": carga suelta de un cliente con su aviso de llegada.
+  // `blNumber` es el HBL. `source`: AGENTE (la consolidó otro agente y nos mandó
+  // su aviso) o TP (sale de nuestra bodega; `lclBookingId` es nuestro HBL).
+  status          ClientContainerStatus @default(IN_TRANSIT)
+  source          String                @default("AGENTE")
+  lclBookingId    String?               @unique
+  agentName       String? // agente / consolidador que avisa (ej. CONEXLOG)
+  agentReference  String? // su número de embarque / file
+  mblNumber       String?
+  containerNumber String?
+  containerType   String?
+  sealNumber      String?
+  shippingLine    String?
+  vessel          String?
+  voyage          String?
+  portOfLoading   String?
+  portOfDischarge String?
+  placeOfDelivery String?
+  shipperName     String?
+  consigneeName   String?
+  pieces          Int?
+  packageType     String?
+  totalWeight     Float? // kg
+  marks           String?
+  description     String?
+  hsCode          String?
+  arrivedAt       DateTime?
+
+  events    LclShipmentEvent[]
+  documents LclShipmentDocument[]
+  notices   LclArrivalNotice[]
+
   @@index([blNumber])
   @@index([eta])
   @@index([companyId])
+  @@index([status])
   @@map("lcl_shipments")
 }
 
@@ -261,9 +304,32 @@ model ContainerShipment {
   itemType      String? // 'company' or 'user' to distinguish selected type
   userId        String? // ID of the user if itemType is 'user'
 
+  // Detalle del contenedor de cliente (módulo Contenedores de Clientes).
+  // `departureDate` es el zarpe (ETD/ATD) y `eta` la llegada estimada.
+  status          ClientContainerStatus @default(IN_TRANSIT)
+  containerNumber String?
+  containerType   String? // 20GP, 40GP, 40HC, 45HC, 20RF, 40RF...
+  sealNumber      String?
+  shippingLine    String?
+  bookingNumber   String?
+  vessel          String?
+  voyage          String?
+  portOfLoading   String?
+  portOfDischarge String?
+  arrivedAt       DateTime? // llegada real (ATA)
+  totalWeight     Float? // peso total del contenedor según el BL (kg)
+  // House BL que emite TP para este contenedor (formulario "Generar BL"); se
+  // guarda para que regenerarlo conserve lo que el equipo escribió.
+  blData          Json?
+
+  events    ContainerShipmentEvent[]
+  documents ContainerDocument[]
+  photos    CargoPhoto[]
+
   @@index([blNumber])
   @@index([eta])
   @@index([companyId])
+  @@index([status])
   @@map("container_shipments")
 }
 
@@ -1542,4 +1608,159 @@ model BlCounter {
   updatedAt DateTime @default(now())
 
   @@map("bl_counters")
+}
+
+model TrackedContainer {
+  id              String    @id @default(cuid())
+  method          String    @default("FCL") // FCL, PBOX, LCL, LCL_PROPIO, OTRO
+  clientCargo     String // "VALDAI, Colchon" — cliente y carga
+  bl              String? // número de BL / booking
+  carrier         String? // naviera: COSCO, OOCL, MAERSK, HMM, YANMING, CMA, EVERGREEN...
+  containerNumber String? // CT
+  vessel          String?
+  voyage          String?
+  pol             String? // puerto/origen
+  pod             String? // puerto/destino — "MIT-Colon", "PPC-Balboa"...
+  casillero       String? // N° de casillero (PBOX)
+  cbm             Float?
+  etd             DateTime?
+  eta             DateTime?
+  status          String    @default("PENDIENTE") // PENDIENTE, EN_TRANSITO, ARRIBADO, LIBERADO, COMPLETADO
+  notes           String?   @db.Text
+
+  createdById String?
+  createdBy   User?   @relation("TrackedContainerCreatedBy", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([carrier])
+  @@index([eta])
+  @@index([status])
+  @@index([method])
+  @@map("tracked_containers")
+}
+
+model ContainerShipmentEvent {
+  id                  String                 @id @default(cuid())
+  containerShipmentId String
+  containerShipment   ContainerShipment      @relation(fields: [containerShipmentId], references: [id], onDelete: Cascade)
+  status              ClientContainerStatus?
+  title               String
+  location            String?
+  note                String?
+  occurredAt          DateTime
+  visibleToClient     Boolean                @default(true)
+  createdById         String?
+  createdBy           User?                  @relation("ContainerEventCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt           DateTime               @default(now())
+
+  @@index([containerShipmentId, occurredAt])
+  @@map("container_shipment_events")
+}
+
+model ContainerDocument {
+  id                  String            @id @default(cuid())
+  containerShipmentId String
+  containerShipment   ContainerShipment @relation(fields: [containerShipmentId], references: [id], onDelete: Cascade)
+  kind                String // BL, FACTURA, PACKING_LIST, CERTIFICADO, OTRO
+  name                String
+  storageKey          String            @unique
+  mimeType            String
+  size                Int
+  visibleToClient     Boolean           @default(true)
+  uploadedById        String?
+  uploadedBy          User?             @relation("ContainerDocUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt           DateTime          @default(now())
+
+  @@index([containerShipmentId])
+  @@map("container_documents")
+}
+
+model LclShipmentEvent {
+  id              String                 @id @default(cuid())
+  lclShipmentId   String
+  lclShipment     LclShipment            @relation(fields: [lclShipmentId], references: [id], onDelete: Cascade)
+  status          ClientContainerStatus?
+  title           String
+  location        String?
+  note            String?
+  occurredAt      DateTime
+  visibleToClient Boolean                @default(true)
+  createdById     String?
+  createdBy       User?                  @relation("LclEventCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime               @default(now())
+
+  @@index([lclShipmentId, occurredAt])
+  @@map("lcl_shipment_events")
+}
+
+model LclShipmentDocument {
+  id              String      @id @default(cuid())
+  lclShipmentId   String
+  lclShipment     LclShipment @relation(fields: [lclShipmentId], references: [id], onDelete: Cascade)
+  kind            String
+  name            String
+  storageKey      String      @unique
+  mimeType        String
+  size            Int
+  visibleToClient Boolean     @default(true)
+  uploadedById    String?
+  uploadedBy      User?       @relation("LclDocUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime    @default(now())
+
+  @@index([lclShipmentId])
+  @@map("lcl_shipment_documents")
+}
+
+model LclArrivalNotice {
+  id            String      @id @default(cuid())
+  lclShipmentId String
+  lclShipment   LclShipment @relation(fields: [lclShipmentId], references: [id], onDelete: Cascade)
+  recipients    String[]
+  cc            String[]
+  subject       String
+  message       String
+  attachments   String[] // nombres de los adjuntos
+  sentById      String?
+  sentBy        User?       @relation("LclNoticeSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  sentAt        DateTime    @default(now())
+
+  @@index([lclShipmentId, sentAt])
+  @@map("lcl_arrival_notices")
+}
+
+model CargoPhoto {
+  id                  String             @id @default(cuid())
+  storageKey          String             @unique
+  thumbKey            String?
+  mimeType            String
+  size                Int
+  width               Int?
+  height              Int?
+  caption             String?
+  fclShipmentId       String?
+  fclShipment         FclShipment?       @relation(fields: [fclShipmentId], references: [id], onDelete: Cascade)
+  cargoManagementId   String?
+  cargoManagement     CargoManagement?   @relation(fields: [cargoManagementId], references: [id], onDelete: Cascade)
+  containerShipmentId String?
+  containerShipment   ContainerShipment? @relation(fields: [containerShipmentId], references: [id], onDelete: Cascade)
+  uploadedById        String?
+  uploadedBy          User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt           DateTime           @default(now())
+
+  @@index([fclShipmentId])
+  @@index([cargoManagementId])
+  @@index([containerShipmentId])
+  @@map("cargo_photos")
+}
+
+enum ClientContainerStatus {
+  BOOKED // reservado, aún en origen
+  LOADED // cargado en el buque
+  IN_TRANSIT // navegando
+  ARRIVED // arribó a puerto destino
+  CUSTOMS // en aduana
+  RELEASED // liberado
+  DELIVERED // entregado al cliente
 }

@@ -34,6 +34,7 @@ import {
 import { Add, Search, FilterList, Download, LocalShipping, CloseRounded, Edit, Delete, Flight, Warning, Visibility, DirectionsBoat, UploadFile, CalendarToday, Inventory2, NotificationsActive, ExpandMore, ExpandLess } from '@mui/icons-material'
 import { DataGrid, GridColDef, GridRowsProp, GridToolbar } from '@mui/x-data-grid'
 import * as XLSX from 'xlsx'
+import { CargoPhotos } from '@/components/shared/CargoPhotos'
 import {
   buildContainerGroups,
   ARRIVAL_CONFIG,
@@ -2866,6 +2867,20 @@ export default function AdminCargaPage() {
                     )}
                   </Grid>
                 </Grid>
+              </Box>
+              {/* Fotos: se agregan editando la carga (la importación por Excel no trae imágenes) */}
+              <Box sx={{ mt: 2 }}>
+                {editingEnvio ? (
+                  <CargoPhotos
+                    fclShipmentId={editingEnvio.id}
+                    canEdit={session?.user?.role === 'ADMIN' || session?.user?.role === 'WORKER'}
+                    title="Fotos de la carga"
+                  />
+                ) : (
+                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
+                    Para agregar fotos, guarda la carga y luego ábrela para editar.
+                  </Typography>
+                )}
               </Box>
             </>
           )}

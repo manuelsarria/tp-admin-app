@@ -40,6 +40,7 @@ import {
 } from '@mui/icons-material'
 import { DataGrid, GridColDef, GridRowsProp } from '@mui/x-data-grid'
 import type { CargoManagement } from '@/types'
+import { CargoPhotos } from '@/components/shared/CargoPhotos'
 
 // Status mapping helpers
 const statusToSpanish: Record<string, string> = {
@@ -1165,6 +1166,15 @@ export default function GestionContenedoresPage() {
                 </Grid>
               </Grid>
             )
+          )}
+          {selectedCargo?.id && (
+            <Box sx={{ mt: 3 }}>
+              <CargoPhotos
+                cargoManagementId={selectedCargo.id}
+                canEdit={session?.user?.role === 'ADMIN' || session?.user?.role === 'WORKER'}
+                title="Fotos del contenedor"
+              />
+            </Box>
           )}
         </DialogContent>
         <DialogActions sx={{ p: 2, borderTop: '1px solid', borderColor: 'divider' }}>

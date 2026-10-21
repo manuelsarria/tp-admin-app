@@ -11,7 +11,7 @@ import {
 import {
   Add, MoreVert, PictureAsPdf, Edit, Delete, Search,
   CheckCircle, Cancel, SendOutlined, HourglassEmpty,
-  AccessTime, WarningAmber, StickyNote2,
+  AccessTime, WarningAmber, StickyNote2, ContentCopy,
 } from '@mui/icons-material'
 import { NotasSeguimientoDialog } from '@/components/cotizaciones/NotasSeguimiento'
 
@@ -74,6 +74,7 @@ export function QuoteList() {
   // Seguimiento: cuántas notas tiene cada cotización y cuál hilo está abierto
   const [notesCounts, setNotesCounts]   = useState<Record<string, number>>({})
   const [notesQuote, setNotesQuote]     = useState<any>(null)
+  const [duplicando, setDuplicando]     = useState(false)
 
   const loadQuotes = async () => {
     setLoading(true)
@@ -125,6 +126,27 @@ export function QuoteList() {
     await fetch(`/api/quotes/${activeQuote.id}`, { method: 'DELETE' })
     closeMenu()
     loadQuotes()
+  }
+
+  /**
+   * Duplica la cotización y abre la copia para ponerle el cliente, que es lo
+   * único que no se copia.
+   */
+  const duplicarQuote = async () => {
+    if (!activeQuote || duplicando) return
+    setDuplicando(true)
+    try {
+      const res = await fetch(`/api/quotes/${activeQuote.id}/duplicate`, { method: 'POST' })
+      if (!res.ok) {
+        alert((await res.json().catch(() => ({}))).error || 'No se pudo duplicar')
+        return
+      }
+      const copia = await res.json()
+      closeMenu()
+      router.push(`/dashboard/cotizaciones/quotes/${copia.id}/editar`)
+    } finally {
+      setDuplicando(false)
+    }
   }
 
   const downloadPDF = (quote: any) => {
@@ -242,7 +264,14 @@ export function QuoteList() {
                       <Chip label={q.quoteType} size="small"
                         sx={{ fontWeight: 700, fontSize: '0.7rem', bgcolor: q.quoteType === 'FCL' ? 'rgba(59,130,246,0.12)' : 'rgba(16,185,129,0.12)', color: q.quoteType === 'FCL' ? '#60A5FA' : '#34D399' }} />
                     </TableCell>
-                    <TableCell sx={{ fontWeight: 600, fontSize: '0.85rem' }}>{q.cliente}</TableCell>
+                    <TableCell sx={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                      {q.cliente || (
+                        <Typography component="span" variant="caption"
+                          sx={{ color: 'warning.main', fontWeight: 700 }}>
+                          Falta el cliente
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell sx={{ fontSize: '0.8rem', color: '#6B7280' }}>
                       {q.assignedTo ? q.assignedTo.name : <Typography variant="caption" sx={{ color: '#9CA3AF' }}>—</Typography>}
                     </TableCell>
@@ -305,6 +334,11 @@ export function QuoteList() {
         <MenuItem onClick={() => { router.push(`/dashboard/cotizaciones/quotes/${activeQuote?.id}/editar`); closeMenu() }}
           sx={{ fontSize: '0.875rem', py: 1.25 }}>
           <Edit sx={{ mr: 1.5, fontSize: 18, color: '#6B7280' }} /> Editar
+        </MenuItem>
+
+        <MenuItem onClick={duplicarQuote} disabled={duplicando} sx={{ fontSize: '0.875rem', py: 1.25 }}>
+          <ContentCopy sx={{ mr: 1.5, fontSize: 18, color: '#6B7280' }} />
+          {duplicando ? 'Duplicando...' : 'Duplicar'}
         </MenuItem>
 
         <MenuItem onClick={() => downloadPDF(activeQuote)} sx={{ fontSize: '0.875rem', py: 1.25 }}>

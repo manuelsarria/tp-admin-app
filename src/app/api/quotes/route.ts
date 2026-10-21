@@ -2,22 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth-options'
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return 'XX'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[1][0]).toUpperCase()
-}
-
-async function generateQuoteNumber(type: 'LCL' | 'FCL', userName: string, userId: string): Promise<string> {
-  const year = new Date().getFullYear().toString().slice(-2)
-  const initials = getInitials(userName)
-  // Per-user sequential count
-  const count = await prisma.quote.count({ where: { createdById: userId } })
-  const seq = String(count + 1).padStart(4, '0')
-  return type === 'LCL' ? `QT-${initials}-LCL-${year}-${seq}` : `QT-${initials}/${year}-${seq}`
-}
+import { createQuoteWithNumber, normalQuoteNumber } from '@/lib/quoteNumber'
 
 export async function GET(req: NextRequest) {
   try {
@@ -61,15 +46,10 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const quoteNumber = await generateQuoteNumber(
-      body.quoteType || 'FCL',
-      session.user.name ?? 'Admin',
-      session.user.id
-    )
 
-    const quote = await prisma.quote.create({
+    const quote = await createQuoteWithNumber(async () => prisma.quote.create({
       data: {
-        quoteNumber,
+        quoteNumber:            await normalQuoteNumber(body.quoteType || 'FCL', session.user.name ?? 'Admin'),
         quoteType:              body.quoteType              || 'FCL',
         tipoServicio:           body.tipoServicio           || 'Maritimo',
         validoDesde:            new Date(body.validoDesde),
@@ -99,7 +79,7 @@ export async function POST(req: NextRequest) {
         createdById:            session.user.id             || null,
         assignedToId:           body.assignedToId           || null,
       },
-    })
+    }))
 
     return NextResponse.json(quote, { status: 201 })
   } catch (error: any) {

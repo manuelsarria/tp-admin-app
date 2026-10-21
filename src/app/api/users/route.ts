@@ -14,6 +14,16 @@ export async function GET() {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
     }
 
+    // Workers only need the client list to assign quotes — nothing else.
+    if (session.user.role === 'WORKER') {
+      const clients = await prisma.user.findMany({
+        where: { isActive: true, role: { in: ['BUSINESS_USER', 'CUSTOMER_USER'] } },
+        select: { id: true, name: true, email: true, role: true, isActive: true },
+        orderBy: { name: 'asc' },
+      })
+      return NextResponse.json(clients)
+    }
+
     // Check if user is admin
     if (session.user.role !== 'ADMIN') {
       return NextResponse.json({ error: 'Acceso denegado' }, { status: 403 })

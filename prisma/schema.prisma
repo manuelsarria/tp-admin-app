@@ -1764,3 +1764,52 @@ enum ClientContainerStatus {
   RELEASED // liberado
   DELIVERED // entregado al cliente
 }
+
+/// Agente logístico: correo al cliente que preparó el agente y espera
+/// aprobación del equipo en /dashboard/agente. Nada sale sin aprobación.
+model AgenteCorreo {
+  id            String    @id @default(cuid())
+  tipo          String // PREAVISO | BOLETIN
+  estado        String    @default("PENDIENTE") // PENDIENTE | ENVIANDO | ENVIADO | DESCARTADO | ERROR
+  /// Evita duplicados: PREAVISO:{kind}:{id} o BOLETIN:{id}:{semana}:{correo}
+  clave         String    @unique
+  embarqueKind  String // CONTENEDOR | LCL
+  embarqueId    String
+  /// Contenedor del boletín (para registrar el envío en boletin_envios)
+  contenedorId  String?
+  numero        String // BL / HBL que ve el cliente
+  cliente       String
+  destinatarios String[]
+  asunto        String
+  html          String
+  /// Lo que el agente quiere que el equipo revise antes de enviar
+  notaAgente    String?
+  eta           DateTime?
+  error         String?
+  ejecucionId   String?
+  creadoAt      DateTime  @default(now())
+  revisadoAt    DateTime?
+  revisadoPor   String?
+
+  @@index([estado, creadoAt])
+  @@index([embarqueKind, embarqueId])
+  @@map("agente_correos")
+}
+
+/// Una corrida del agente: qué revisó, qué preparó y su análisis.
+model AgenteEjecucion {
+  id          String    @id @default(cuid())
+  iniciadoAt  DateTime  @default(now())
+  terminadoAt DateTime?
+  origen      String // CRON | MANUAL
+  embarques   Int       @default(0)
+  preavisos   Int       @default(0)
+  boletines   Int       @default(0)
+  resumen     String?
+  hallazgos   Json      @default("[]")
+  costoUsd    Float     @default(0)
+  error       String?
+
+  @@index([iniciadoAt])
+  @@map("agente_ejecuciones")
+}

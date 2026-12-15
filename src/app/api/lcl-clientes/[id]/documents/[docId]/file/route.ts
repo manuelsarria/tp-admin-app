@@ -3,19 +3,28 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth-options'
 import { prisma } from '@/lib/prisma'
 import { isStaffRole } from '@/lib/clientContainers'
+import { lclClientScope } from '@/lib/cargoPhotoAccess'
+import { LCL_DOCS_VISIBLES_CLIENTE } from '@/lib/lclClients'
 import { signedFileUrl } from '@/lib/photoStorage'
 
 export const dynamic = 'force-dynamic'
 
-// GET …/file[?download=1] — redirige a una URL firmada de 10 min (solo ADMIN/WORKER).
+// GET …/file[?download=1] — revisa que el usuario vea ese LCL (y, si es
+// cliente, que el documento sea visible para él y no sea del agente) y
+// redirige a una URL firmada de 10 min.
 export async function GET(request: NextRequest, { params }: { params: { id: string; docId: string } }) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isStaffRole(session.user.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const scope = await lclClientScope(session.user)
+    if (!scope) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })
 
     const doc = await prisma.lclShipmentDocument.findFirst({
-      where: { id: params.docId, lclShipmentId: params.id },
+      where: {
+        id: params.docId,
+        lclShipment: { AND: [scope, { id: params.id }] },
+        ...(isStaffRole(session.user.role) ? {} : LCL_DOCS_VISIBLES_CLIENTE),
+      },
       select: { storageKey: true, name: true },
     })
     if (!doc) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })

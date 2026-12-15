@@ -4,7 +4,9 @@ import { z } from 'zod'
 import { authOptions } from '@/lib/auth-options'
 import { prisma } from '@/lib/prisma'
 import { STATUS_LABEL, isStaffRole } from '@/lib/clientContainers'
-import { lclShipmentUpdateSchema } from '@/lib/lclClients'
+import { LCL_DOCS_VISIBLES_CLIENTE, lclShipmentUpdateSchema, sinDatosInternos } from '@/lib/lclClients'
+import { lclClientScope } from '@/lib/cargoPhotoAccess'
+import { avisosEnviados } from '@/lib/agente/avisos'
 import { clientEmailsFor } from '@/lib/lclNotice'
 import { deletePhoto } from '@/lib/photoStorage'
 
@@ -12,49 +14,64 @@ export const dynamic = 'force-dynamic'
 
 type Params = { params: { id: string } }
 
-// GET /api/lcl-clientes/[id] — ficha completa (solo ADMIN/WORKER).
+// GET /api/lcl-clientes/[id] — ficha completa. Staff ve todo; el cliente solo
+// su LCL (404 si no es suyo), sin eventos ni documentos internos y sin datos
+// del agente, notas ni avisos enviados.
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isStaffRole(session.user.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const staff = isStaffRole(session.user.role)
+    const scope = await lclClientScope(session.user)
+    if (!scope) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })
 
-    const s = await prisma.lclShipment.findUnique({
-      where: { id: params.id },
+    const s = await prisma.lclShipment.findFirst({
+      where: { AND: [scope, { id: params.id }] },
       include: {
         company: { select: { id: true, name: true, company_id: true } },
-        events: { orderBy: { occurredAt: 'desc' }, include: { createdBy: { select: { name: true } } } },
-        documents: { orderBy: { createdAt: 'desc' }, include: { uploadedBy: { select: { name: true } } } },
+        events: {
+          where: staff ? {} : { visibleToClient: true },
+          orderBy: { occurredAt: 'desc' },
+          include: { createdBy: { select: { name: true } } },
+        },
+        documents: {
+          where: staff ? {} : LCL_DOCS_VISIBLES_CLIENTE,
+          orderBy: { createdAt: 'desc' },
+          include: { uploadedBy: { select: { name: true } } },
+        },
         notices: { orderBy: { sentAt: 'desc' }, include: { sentBy: { select: { name: true } } } },
       },
     })
     if (!s) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })
 
     const user = s.userId ? await prisma.user.findUnique({ where: { id: s.userId }, select: { name: true, mailbox: true } }) : null
-    const booking = s.lclBookingId
+    const booking = staff && s.lclBookingId
       ? await prisma.lclBooking.findUnique({ where: { id: s.lclBookingId }, select: { id: true, hblNumber: true } })
       : null
 
-    return NextResponse.json({
+    const ficha = {
       ...s,
       clientName: s.company?.name ?? user?.name ?? null,
       clientCode: s.company?.company_id ?? user?.mailbox ?? null,
-      clientEmails: await clientEmailsFor(s),
+      clientEmails: staff ? await clientEmailsFor(s) : [],
       booking,
-      events: s.events.map(e => ({ ...e, createdBy: e.createdBy?.name ?? null })),
+      events: s.events.map(e => ({ ...e, createdBy: staff ? e.createdBy?.name ?? null : null })),
       documents: s.documents.map(d => ({
         id: d.id,
         kind: d.kind,
         name: d.name,
         mimeType: d.mimeType,
         size: d.size,
+        visibleToClient: d.visibleToClient,
         createdAt: d.createdAt,
-        uploadedBy: d.uploadedBy?.name ?? null,
+        uploadedBy: staff ? d.uploadedBy?.name ?? null : null,
         url: `/api/lcl-clientes/${s.id}/documents/${d.id}/file`,
       })),
       notices: s.notices.map(n => ({ ...n, sentBy: n.sentBy?.name ?? null })),
-      canEdit: true,
-    })
+      avisos: await avisosEnviados('LCL', s.id),
+      canEdit: staff,
+    }
+    return NextResponse.json(staff ? ficha : sinDatosInternos(ficha))
   } catch (error) {
     console.error('GET /api/lcl-clientes/[id] error:', error)
     return NextResponse.json({ error: 'Error interno' }, { status: 500 })

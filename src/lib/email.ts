@@ -27,6 +27,8 @@ export interface SendEmailOpts {
   cc?: string | string[]
   replyTo?: string
   attachments?: EmailAttachment[]
+  /** Encabezados extra (p. ej. In-Reply-To / References para hilos). */
+  headers?: Record<string, string>
 }
 
 export async function sendEmail(
@@ -43,6 +45,7 @@ export async function sendEmail(
     html,
     ...(cc.length ? { cc } : {}),
     ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+    ...(opts.headers && Object.keys(opts.headers).length ? { headers: opts.headers } : {}),
     ...(opts.attachments && opts.attachments.length
       ? {
           attachments: opts.attachments.map((a) =>

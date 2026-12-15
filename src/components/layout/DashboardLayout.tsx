@@ -65,6 +65,7 @@ import {
   Paid,
   Leaderboard,
   AllInbox,
+  SmartToy,
 } from '@mui/icons-material'
 import { UserRole } from '@/types'
 import { LoginSuccessPopup } from '@/components/ui/LoginSuccessPopup'
@@ -173,12 +174,12 @@ const menuSections: MenuSection[] = [
         roles: ['ADMIN', 'WORKER'],
       },
       {
-        // El mismo módulo para el cliente de empresa: solo ve los suyos (API con alcance).
+        // El mismo módulo para el cliente: solo ve los suyos (API con alcance).
         id: 'mis-contenedores',
         label: 'Mis Contenedores',
         icon: <DirectionsBoat />,
         path: '/dashboard/contenedores-clientes',
-        roles: ['BUSINESS_USER'],
+        roles: ['BUSINESS_USER', 'CUSTOMER_USER'],
       },
       {
         // Carga suelta de un cliente (de la bodega de TP o de otro agente) con
@@ -187,6 +188,22 @@ const menuSections: MenuSection[] = [
         label: 'LCL de Clientes',
         icon: <AllInbox />,
         path: '/dashboard/lcl-clientes',
+        roles: ['ADMIN', 'WORKER'],
+      },
+      {
+        // Portal del cliente: su carga suelta (solo la suya, API con alcance).
+        id: 'mis-lcl',
+        label: 'Mi Carga LCL',
+        icon: <AllInbox />,
+        path: '/dashboard/lcl-clientes',
+        roles: ['BUSINESS_USER', 'CUSTOMER_USER'],
+      },
+      {
+        // Pre-avisos y boletines que prepara el agente; nada sale sin aprobación.
+        id: 'agente-logistico',
+        label: 'Agente Logístico',
+        icon: <SmartToy />,
+        path: '/dashboard/agente',
         roles: ['ADMIN', 'WORKER'],
       },
     ],

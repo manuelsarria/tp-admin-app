@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth-options'
 import { prisma } from '@/lib/prisma'
 import { DOCUMENT_TYPES, MAX_DOCUMENT_SIZE, isStaffRole, sniffDocument } from '@/lib/clientContainers'
-import { LCL_DOCUMENT_KINDS as DOCUMENT_KINDS } from '@/lib/lclClients'
+import { LCL_DOCUMENT_KINDS as DOCUMENT_KINDS, LCL_DOC_KINDS_SOLO_TP } from '@/lib/lclClients'
 import { deletePhoto, lclDocumentKey, putPhoto } from '@/lib/photoStorage'
 
 export const dynamic = 'force-dynamic'
@@ -43,8 +43,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
           storageKey,
           mimeType,
           size: buf.length,
-          // Los documentos del LCL (BL y avisos originales del agente) son solo para TP.
-          visibleToClient: false,
+          // Por defecto solo admin; el aviso original del agente nunca lo ve el cliente.
+          visibleToClient: form.get('visibleToClient') === 'true' && !(LCL_DOC_KINDS_SOLO_TP as readonly string[]).includes(kind),
           uploadedById: session.user.id,
         },
       })

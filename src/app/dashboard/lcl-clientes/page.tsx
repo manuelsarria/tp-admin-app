@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import { Box, Typography, TextField, InputAdornment, MenuItem, Button, Skeleton, Alert, Chip, Tooltip } from '@mui/material'
 import { Search, Add, Inventory2, Description, ChevronRight, MarkEmailRead, ArrowForward } from '@mui/icons-material'
 import { BRAND, MONO, STATUSES, StatusChip, etaHint, fmtDate, fmtNum, voyageProgress } from '@/components/clientContainers/shared'
@@ -10,6 +11,10 @@ import { LclFormDialog, SOURCE_LABEL } from '@/components/lclClients/shared'
 export default function LclClientesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { data: session } = useSession()
+  const role = session?.user?.role
+  // El cliente (portal) ve solo sus LCL y en modo lectura; la API ya le quitó lo interno.
+  const staff = role === 'ADMIN' || role === 'WORKER'
   const [rows, setRows] = useState<any[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState('')
@@ -29,7 +34,7 @@ export default function LclClientesPage() {
     }
   }, [])
   useEffect(() => { load() }, [load])
-  useEffect(() => { if (bookingId) setFormOpen(true) }, [bookingId])
+  useEffect(() => { if (bookingId && staff) setFormOpen(true) }, [bookingId, staff])
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -56,12 +61,15 @@ export default function LclClientesPage() {
       <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 2.5 }}>
         <Box>
           <Typography variant="h5" sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Inventory2 sx={{ color: BRAND }} /> LCL de Clientes
+            <Inventory2 sx={{ color: BRAND }} /> {staff ? 'LCL de Clientes' : 'Mi Carga LCL'}
           </Typography>
           <Typography sx={{ color: 'text.secondary', fontSize: '0.88rem', mt: 0.25 }}>
-            Carga suelta de cada cliente — de nuestra bodega o de otro agente — con su aviso de llegada.
+            {staff
+              ? 'Carga suelta de cada cliente — de nuestra bodega o de otro agente — con su aviso de llegada.'
+              : 'Sigue tu carga suelta (LCL): ruta, buque, fechas y documentos.'}
           </Typography>
         </Box>
+        {staff && (
         <Button
           variant="contained"
           startIcon={<Add />}
@@ -70,12 +78,13 @@ export default function LclClientesPage() {
         >
           Nuevo LCL
         </Button>
+        )}
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5, mb: 2 }}>
         <Kpi label="En camino" value={kpi.transit} color="#0EA5E9" onClick={() => setStatus('IN_TRANSIT')} />
         <Kpi label="Llegan en 7 días" value={kpi.arrivingWeek} color="#F59E0B" />
-        <Kpi label="Sin aviso de llegada" value={kpi.noNotice} color={BRAND} />
+        {staff && <Kpi label="Sin aviso de llegada" value={kpi.noNotice} color={BRAND} />}
         <Kpi label="En puerto / aduana" value={kpi.inPort} color="#F97316" onClick={() => setStatus('ARRIVED')} />
       </Box>
 
@@ -92,11 +101,13 @@ export default function LclClientesPage() {
           <MenuItem value="">Todos</MenuItem>
           {STATUSES.map(s => <MenuItem key={s.key} value={s.key}>{s.label}</MenuItem>)}
         </TextField>
+        {staff && (
         <TextField select size="small" value={source} onChange={e => setSource(e.target.value)} sx={{ minWidth: 170 }} label="Origen">
           <MenuItem value="">Todos</MenuItem>
           <MenuItem value="TP">{SOURCE_LABEL.TP}</MenuItem>
           <MenuItem value="AGENTE">{SOURCE_LABEL.AGENTE}</MenuItem>
         </TextField>
+        )}
       </Box>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -107,7 +118,7 @@ export default function LclClientesPage() {
         ) : filtered.length === 0 ? (
           <Box sx={{ p: 5, textAlign: 'center', color: 'text.secondary' }}>
             <Inventory2 sx={{ fontSize: 44, opacity: 0.35 }} />
-            <Typography sx={{ mt: 1 }}>{rows.length ? 'Ningún LCL coincide con el filtro.' : 'Todavía no hay LCL de clientes.'}</Typography>
+            <Typography sx={{ mt: 1 }}>{rows.length ? 'Ningún LCL coincide con el filtro.' : staff ? 'Todavía no hay LCL de clientes.' : 'Todavía no tienes carga LCL registrada.'}</Typography>
           </Box>
         ) : filtered.map(r => (
           <Box
@@ -122,9 +133,11 @@ export default function LclClientesPage() {
           >
             <Box sx={{ minWidth: 0 }}>
               <Typography sx={{ fontFamily: MONO, fontWeight: 800, fontSize: '0.92rem' }}>{r.blNumber}</Typography>
+              {staff && (
               <Typography sx={{ fontSize: '0.74rem', color: 'text.secondary' }}>
                 {SOURCE_LABEL[r.source] ?? r.source}{r.source === 'AGENTE' && r.agentName && ` · ${r.agentName}`}
               </Typography>
+              )}
             </Box>
             <Box sx={{ display: { xs: 'block', md: 'none' }, justifySelf: 'end' }}><StatusChip status={r.status} /></Box>
             <Box sx={{ minWidth: 0 }}>
@@ -153,7 +166,7 @@ export default function LclClientesPage() {
                 {r._count?.documents > 0 && <Tooltip title="Documentos" arrow><Box sx={{ display: 'flex', alignItems: 'center', fontSize: '0.72rem' }}><Description sx={{ fontSize: 14 }} />{r._count.documents}</Box></Tooltip>}
                 {r.lastNoticeAt
                   ? <Tooltip title={`Aviso enviado ${fmtDate(r.lastNoticeAt)}`} arrow><MarkEmailRead sx={{ fontSize: 16, color: '#10B981' }} /></Tooltip>
-                  : r.status !== 'DELIVERED' && <Chip size="small" label="Sin aviso" sx={{ height: 18, fontSize: '0.66rem', fontWeight: 700, bgcolor: `${BRAND}14`, color: BRAND }} />}
+                  : staff && r.status !== 'DELIVERED' && <Chip size="small" label="Sin aviso" sx={{ height: 18, fontSize: '0.66rem', fontWeight: 700, bgcolor: `${BRAND}14`, color: BRAND }} />}
               </Box>
             </Box>
             <ChevronRight sx={{ display: { xs: 'none', md: 'block' }, color: 'text.secondary' }} />
@@ -161,12 +174,12 @@ export default function LclClientesPage() {
         ))}
       </Box>
 
-      <LclFormDialog
+      {staff && <LclFormDialog
         open={formOpen}
         bookingId={bookingId}
         onClose={() => { setFormOpen(false); if (bookingId) router.replace('/dashboard/lcl-clientes') }}
         onSaved={id => { setFormOpen(false); router.push(`/dashboard/lcl-clientes/${id}`) }}
-      />
+      />}
     </Box>
   )
 }

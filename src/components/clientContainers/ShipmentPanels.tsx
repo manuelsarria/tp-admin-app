@@ -136,18 +136,21 @@ export function Timeline({ c, onChange, base }: { c: any; onChange: () => void; 
 
 // ── Documentos ───────────────────────────────────────────────────────────────
 
-export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 'BL', emptyHint, internalOnly = false }: {
+export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 'BL', emptyHint, soloTpKinds = [] }: {
   c: any
   onChange: () => void
   base: string
   kinds?: { key: string; label: string }[]
   defaultKind?: string
   emptyHint?: string
-  /** Documentos solo para TP (LCL): sin opción de mostrarlos al cliente. */
-  internalOnly?: boolean
+  /** Tipos que el cliente nunca ve (p. ej. el aviso del otro agente en LCL). */
+  soloTpKinds?: string[]
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [kind, setKind] = useState(defaultKind)
+  // Por defecto "Solo admin": nada queda a la vista del cliente sin querer.
+  const [visible, setVisible] = useState(false)
+  const soloTp = (k: string) => soloTpKinds.includes(k)
   const [uploading, setUploading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -161,6 +164,7 @@ export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 
       const fd = new FormData()
       fd.append('file', f)
       fd.append('kind', kind)
+      fd.append('visibleToClient', String(visible && !soloTp(kind)))
       const r = await fetch(`${base}/documents`, { method: 'POST', body: fd })
       if (!r.ok) errors.push(`${f.name}: ${(await r.json().catch(() => ({}))).error || 'error'}`)
     }
@@ -193,6 +197,13 @@ export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 
           <TextField select size="small" value={kind} onChange={e => setKind(e.target.value)} sx={{ minWidth: 150 }}>
             {kinds.map(k => <MenuItem key={k.key} value={k.key}>{k.label}</MenuItem>)}
           </TextField>
+          <TextField
+            select size="small" value={visible && !soloTp(kind) ? 'cliente' : 'admin'} disabled={soloTp(kind)}
+            onChange={e => setVisible(e.target.value === 'cliente')} sx={{ minWidth: 170 }}
+          >
+            <MenuItem value="admin">Solo admin</MenuItem>
+            <MenuItem value="cliente">Visible para el cliente</MenuItem>
+          </TextField>
           <input ref={input} type="file" hidden multiple accept="application/pdf,image/*" onChange={e => { upload(e.target.files); e.target.value = '' }} />
           <Button
             variant="outlined"
@@ -217,6 +228,16 @@ export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 
             <Box key={d.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: 1, borderRadius: '10px', border: '1px solid var(--border-soft)', opacity: d.visibleToClient ? 1 : 0.8 }}>
               {d.mimeType === 'application/pdf' ? <PictureAsPdf sx={{ color: '#DC2626' }} /> : <ImageIcon sx={{ color: '#2563EB' }} />}
               <Box sx={{ flex: 1, minWidth: 0 }}>
+                {c.canEdit && (
+                  <Chip
+                    size="small"
+                    label={d.visibleToClient ? 'Visible para el cliente' : 'Solo admin'}
+                    sx={{
+                      height: 18, fontSize: '0.66rem', fontWeight: 700, mb: 0.25,
+                      bgcolor: d.visibleToClient ? '#DCFCE7' : '#F5F5F4', color: d.visibleToClient ? '#166534' : '#57534E',
+                    }}
+                  />
+                )}
                 <Typography
                   component="a"
                   href={d.url}
@@ -228,7 +249,6 @@ export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 
                 </Typography>
                 <Typography sx={{ fontSize: '0.72rem', color: 'text.secondary' }}>
                   {kindLabel(d.kind)} · {size(d.size)} · {fmtDate(d.createdAt)}
-                  {!internalOnly && !d.visibleToClient && ' · Interno'}
                 </Typography>
               </Box>
               <Tooltip title="Descargar" arrow>
@@ -241,8 +261,8 @@ export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 
                 </>
               ) : (
                 <>
-                  {!internalOnly && (
-                    <Tooltip title={d.visibleToClient ? 'Visible para el cliente — ocultar' : 'Interno — mostrar al cliente'} arrow>
+                  {!soloTp(d.kind) && (
+                    <Tooltip title={d.visibleToClient ? 'Visible para el cliente — pasar a solo admin' : 'Solo admin — mostrar al cliente'} arrow>
                       <IconButton size="small" onClick={() => patch(d, { visibleToClient: !d.visibleToClient })}>
                         {d.visibleToClient ? <Visibility fontSize="small" /> : <VisibilityOff fontSize="small" />}
                       </IconButton>
@@ -261,6 +281,35 @@ export function Documents({ c, onChange, base, kinds = DOC_KINDS, defaultKind = 
         <Typography sx={{ fontSize: '0.72rem', color: 'text.secondary', mt: 1 }}>
           <Description sx={{ fontSize: 12, verticalAlign: 'middle' }} /> Los enlaces son privados y vencen a los pocos minutos.
         </Typography>
+      )}
+    </Box>
+  )
+}
+
+// ── Avisos enviados al cliente ───────────────────────────────────────────────
+
+/** Pre-avisos y boletines que ya se le enviaron (aprobados en el Agente Logístico). */
+export function AvisosCard({ avisos }: { avisos?: { id: string; tipo: string; asunto: string; enviadoAt: string | null }[] }) {
+  return (
+    <Box sx={card}>
+      <SectionTitle>Notificaciones enviadas</SectionTitle>
+      {!avisos?.length ? (
+        <Typography sx={{ fontSize: '0.85rem', color: 'text.secondary' }}>
+          Aún no hay notificaciones. Le avisaremos por correo cuando su embarque esté por llegar y, mientras navega, cada semana.
+        </Typography>
+      ) : (
+        <Box sx={{ display: 'grid', gap: 1 }}>
+          {avisos.map(a => (
+            <Box key={a.id} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+              <Chip
+                size="small"
+                label={a.tipo === 'PREAVISO' ? 'Pre-aviso de llegada' : 'Boletín semanal'}
+                sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700, bgcolor: a.tipo === 'PREAVISO' ? '#FACC15' : '#0A0A0A', color: a.tipo === 'PREAVISO' ? '#0A0A0A' : '#FACC15' }}
+              />
+              <Typography sx={{ fontSize: '0.82rem', color: 'text.secondary' }}>{fmtDateTime(a.enviadoAt)}</Typography>
+            </Box>
+          ))}
+        </Box>
       )}
     </Box>
   )

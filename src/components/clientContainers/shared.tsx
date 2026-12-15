@@ -27,6 +27,8 @@ export const CONTAINER_TYPES = ['20GP', '40GP', '40HC', '45HC', '20RF', '40RF', 
 
 export const DOC_KINDS = [
   { key: 'BL', label: 'BL' },
+  { key: 'DMCE', label: 'DMCE' },
+  { key: 'FORMULARIO', label: 'Formulario' },
   { key: 'FACTURA', label: 'Factura comercial' },
   { key: 'PACKING_LIST', label: 'Packing list' },
   { key: 'CERTIFICADO', label: 'Certificado' },

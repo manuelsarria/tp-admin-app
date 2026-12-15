@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { clientContainerScope, photoDto } from '@/lib/cargoPhotoAccess'
 import { STATUS_LABEL, clientContainerUpdateSchema, isStaffRole } from '@/lib/clientContainers'
 import { deletePhoto } from '@/lib/photoStorage'
+import { avisosEnviados } from '@/lib/agente/avisos'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,6 +69,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       })),
       photos: c.photos.map(photoDto),
       lastBulletin: staff ? lastBulletin : null,
+      avisos: await avisosEnviados('CONTENEDOR', c.id),
       canEdit: staff,
     })
   } catch (error) {

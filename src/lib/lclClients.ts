@@ -15,7 +15,19 @@ import { CLIENT_CONTAINER_STATUSES } from '@/lib/clientContainers'
 export const LCL_SOURCES = ['AGENTE', 'TP'] as const
 export type LclSource = (typeof LCL_SOURCES)[number]
 
-export const LCL_DOCUMENT_KINDS = ['AVISO_AGENTE', 'BL', 'FACTURA', 'PACKING_LIST', 'CERTIFICADO', 'OTRO'] as const
+export const LCL_DOCUMENT_KINDS = ['AVISO_AGENTE', 'BL', 'DMCE', 'FORMULARIO', 'FACTURA', 'PACKING_LIST', 'CERTIFICADO', 'OTRO'] as const
+
+/**
+ * Documentos del LCL que el cliente nunca ve, aunque alguien los marque
+ * visibles: el aviso original del otro agente es solo para TP.
+ */
+export const LCL_DOC_KINDS_SOLO_TP = ['AVISO_AGENTE'] as const
+
+/** Condición Prisma de los documentos de LCL que un cliente puede ver. */
+export const LCL_DOCS_VISIBLES_CLIENTE = {
+  visibleToClient: true,
+  kind: { notIn: [...LCL_DOC_KINDS_SOLO_TP] as string[] },
+}
 
 const optText = z.string().trim().max(200).optional().nullable().transform(v => v || null)
 const optLong = z.string().trim().max(4000).optional().nullable().transform(v => v || null)
@@ -90,4 +102,19 @@ export function defaultNoticeMessage(s: { eta?: Date | string | null; portOfDisc
     '',
     'Le agradecemos confirmar el recibido de este aviso.',
   ].join('\n')
+}
+
+/**
+ * Lo que el cliente NO ve de su LCL en el portal: el agente que nos avisó y su
+ * referencia, las notas internas, el valor declarado, el HBL interno de TP y
+ * los avisos de llegada enviados (correos y destinatarios del equipo). Se quita en el
+ * servidor; el navegador nunca los recibe.
+ */
+export function sinDatosInternos<T extends Record<string, any>>(row: T) {
+  const {
+    agentName: _a, agentReference: _b, notes: _c, cargoAmount: _d, lclBookingId: _e, lastNoticeAt: _f,
+    notices: _g, clientEmails: _h, booking: _i,
+    ...rest
+  } = row
+  return rest
 }

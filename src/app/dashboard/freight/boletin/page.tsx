@@ -30,7 +30,7 @@ interface Booking {
 
 interface Container {
   id: string
-  kind?: 'MBL' | 'DIRECTO'
+  kind?: 'MBL' | 'DIRECTO' | 'LCL'
   mblNumber: string
   containerNumber: string | null
   containerType: string | null
@@ -207,7 +207,7 @@ export default function BoletinPage() {
                         {pending && <Chip icon={<Warning sx={{ fontSize: 14 }} />} label="Pendiente" size="small" sx={{ bgcolor: '#FEF3C7', color: '#92400E', fontWeight: 600 }} />}
                       </Box>
                       <Typography variant="body2" sx={{ color: '#6B7280', fontSize: '0.85rem' }}>
-                        {c.kind === 'DIRECTO' ? 'BL' : 'MBL'}: {c.mblNumber} {c.vessel && `• ${c.vessel}`} {c.voyage && `V.${c.voyage}`}{c.kind === 'DIRECTO' && ' • Contenedor directo'}
+                        {c.kind === 'DIRECTO' ? 'BL' : c.kind === 'LCL' ? 'HBL' : 'MBL'}: {c.mblNumber} {c.vessel && `• ${c.vessel}`} {c.voyage && `V.${c.voyage}`}{c.kind === 'DIRECTO' && ' • Contenedor de cliente'}{c.kind === 'LCL' && ' • LCL de cliente'}
                       </Typography>
                       <Box sx={{ display: 'flex', gap: 3, mt: 0.5 }}>
                         <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>

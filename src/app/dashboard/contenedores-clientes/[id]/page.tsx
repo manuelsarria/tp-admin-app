@@ -14,7 +14,7 @@ import {
   fmtMoney, fmtNum,
 } from '@/components/clientContainers/shared'
 import { GenerarBLDialog } from '@/components/clientContainers/GenerarBLDialog'
-import { Documents, SectionTitle, Timeline, card } from '@/components/clientContainers/ShipmentPanels'
+import { AvisosCard, Documents, SectionTitle, Timeline, card } from '@/components/clientContainers/ShipmentPanels'
 
 
 export default function ContenedorClientePage({ params }: { params: { id: string } }) {
@@ -155,6 +155,7 @@ export default function ContenedorClientePage({ params }: { params: { id: string
 
         <Box sx={{ display: 'grid', gap: 2, minWidth: 0 }}>
           <Documents c={c} onChange={load} base={`/api/client-containers/${c.id}`} />
+          <AvisosCard avisos={c.avisos} />
           <CargoPhotos
             key={c.id}
             containerShipmentId={c.id}

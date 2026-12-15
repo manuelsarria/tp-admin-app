@@ -11,6 +11,8 @@ import { BRAND, CONTAINER_TYPES, STATUSES, toInputDate, type ClientContainerStat
 export const LCL_DOC_KINDS = [
   { key: 'AVISO_AGENTE', label: 'Aviso del agente' },
   { key: 'BL', label: 'BL' },
+  { key: 'DMCE', label: 'DMCE' },
+  { key: 'FORMULARIO', label: 'Formulario' },
   { key: 'FACTURA', label: 'Factura comercial' },
   { key: 'PACKING_LIST', label: 'Packing list' },
   { key: 'CERTIFICADO', label: 'Certificado' },

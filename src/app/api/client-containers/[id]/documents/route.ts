@@ -42,7 +42,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
           storageKey,
           mimeType,
           size: buf.length,
-          visibleToClient: form.get('visibleToClient') !== 'false',
+          // "Visible para el cliente" solo si se pide; por defecto solo admin.
+          visibleToClient: form.get('visibleToClient') === 'true',
           uploadedById: session.user.id,
         },
       })

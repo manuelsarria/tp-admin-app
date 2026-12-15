@@ -7,7 +7,7 @@ import { useSession } from 'next-auth/react'
 import { Box, Typography, Button, Alert, Skeleton, IconButton, Tooltip, MenuItem, Menu } from '@mui/material'
 import { ArrowBack, Edit, Check, SwapHoriz, ContentCopy, Send, MarkEmailRead, DeleteOutline, OpenInNew } from '@mui/icons-material'
 import { BRAND, MONO, STATUSES, RouteCard, StatusChip, statusOf, fmtDate, fmtDateTime, fmtMoney, fmtNum } from '@/components/clientContainers/shared'
-import { Documents, SectionTitle, Timeline, card } from '@/components/clientContainers/ShipmentPanels'
+import { AvisosCard, Documents, SectionTitle, Timeline, card } from '@/components/clientContainers/ShipmentPanels'
 import { ArrivalNoticeDialog, LclFormDialog, LCL_DOC_KINDS, SOURCE_LABEL } from '@/components/lclClients/shared'
 
 export default function LclClientePage({ params }: { params: { id: string } }) {
@@ -25,7 +25,7 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
   const load = useCallback(async () => {
     const r = await fetch(`/api/lcl-clientes/${params.id}`)
     if (!r.ok) {
-      setError(r.status === 404 ? 'Este LCL no existe.' : 'No se pudo cargar el LCL.')
+      setError(r.status === 404 ? 'Este LCL no existe o no tienes acceso.' : 'No se pudo cargar el LCL.')
       return
     }
     setC(await r.json())
@@ -50,6 +50,8 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
   const s = statusOf(c.status)
   const stepIndex = STATUSES.findIndex(x => x.key === c.status)
   const lastNotice = c.notices?.[0]
+  // El cliente ve su LCL en modo lectura (la API ya le quitó lo interno).
+  const staff = !!c.canEdit
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5 }, maxWidth: 1400, mx: 'auto' }}>
@@ -69,9 +71,10 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
             </Tooltip>
           </Box>
           <Typography sx={{ color: 'text.secondary', mt: 0.5, fontSize: '0.92rem' }}>
-            LCL · {c.clientName ?? '—'}{c.clientCode && ` (${c.clientCode})`} · {SOURCE_LABEL[c.source] ?? c.source}
+            LCL · {c.clientName ?? '—'}{c.clientCode && ` (${c.clientCode})`}{staff && ` · ${SOURCE_LABEL[c.source] ?? c.source}`}
           </Typography>
         </Box>
+        {staff && (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           <Button
             variant="contained"
@@ -95,6 +98,7 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
             ))}
           </Menu>
         </Box>
+        )}
       </Box>
 
       {sentOk && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSentOk(false)}>Aviso de llegada enviado al cliente.</Alert>}
@@ -147,20 +151,22 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
               <Field label="Bultos" value={c.pieces != null ? `${c.pieces}${c.packageType ? ` ${c.packageType}` : ''}` : null} strong />
               <Field label="Peso" value={c.totalWeight != null ? `${fmtNum(c.totalWeight)} kg` : null} strong />
               <Field label="Volumen" value={c.totalCbm ? `${fmtNum(c.totalCbm, 3)} m³` : null} strong />
-              <Field label="Valor" value={c.cargoAmount ? fmtMoney(c.cargoAmount) : null} />
+              {staff && <Field label="Valor" value={c.cargoAmount ? fmtMoney(c.cargoAmount) : null} />}
               <Field label="Código HS" value={c.hsCode} mono />
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '2fr 1fr' }, gap: 2, mt: 2 }}>
               <Block label="Descripción" value={c.description} />
               <Block label="Marcas" value={c.marks} />
             </Box>
-            {c.notes && <Box sx={{ mt: 2 }}><Block label="Notas internas" value={c.notes} /></Box>}
+            {staff && c.notes && <Box sx={{ mt: 2 }}><Block label="Notas internas" value={c.notes} /></Box>}
           </Box>
 
           <Timeline c={c} onChange={load} base={`/api/lcl-clientes/${c.id}`} />
         </Box>
 
         <Box sx={{ display: 'grid', gap: 2, minWidth: 0 }}>
+          {!staff && <AvisosCard avisos={c.avisos} />}
+          {staff && (
           <Box sx={card}>
             <SectionTitle>Aviso de llegada</SectionTitle>
             {c.notices.length === 0 ? (
@@ -182,9 +188,15 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
                 ))}
               </Box>
             )}
+            {c.avisos?.length > 0 && (
+              <Typography sx={{ fontSize: '0.76rem', color: 'text.secondary', mt: 1 }}>
+                Agente logístico: {c.avisos.length} notificación(es) enviada(s) al cliente.
+              </Typography>
+            )}
           </Box>
+          )}
 
-          {c.source === 'AGENTE' && (c.agentName || c.agentReference) && (
+          {staff && c.source === 'AGENTE' && (c.agentName || c.agentReference) && (
             <Box sx={card}>
               <SectionTitle>Agente que avisó <Box component="span" sx={{ fontSize: '0.72rem', color: 'text.secondary', fontWeight: 600 }}>· interno</Box></SectionTitle>
               <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
@@ -193,7 +205,7 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
               </Box>
             </Box>
           )}
-          {c.booking && (
+          {staff && c.booking && (
             <Box sx={card}>
               <SectionTitle>HBL de TP</SectionTitle>
               <Button component={Link} href="/dashboard/freight/lcl/bookings" endIcon={<OpenInNew />} size="small" sx={{ textTransform: 'none', fontWeight: 700, fontFamily: MONO }}>
@@ -208,8 +220,8 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
             base={`/api/lcl-clientes/${c.id}`}
             kinds={LCL_DOC_KINDS}
             defaultKind="AVISO_AGENTE"
-            internalOnly
-            emptyHint="Sube el aviso del agente, el BL, la factura… (PDF o imagen, o arrástralos aquí)."
+            soloTpKinds={['AVISO_AGENTE']}
+            emptyHint="Sube el aviso del agente, el BL, el DMCE, la factura… Elige si es visible para el cliente o solo admin (el aviso del agente siempre es solo admin)."
           />
 
           {session?.user?.role === 'ADMIN' && (
@@ -227,6 +239,8 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
         </Box>
       </Box>
 
+      {staff && (
+      <>
       <LclFormDialog open={editOpen} initial={c} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); load() }} />
       <ArrivalNoticeDialog
         open={noticeOpen}
@@ -234,6 +248,8 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
         onClose={() => setNoticeOpen(false)}
         onSent={() => { setNoticeOpen(false); setSentOk(true); load() }}
       />
+      </>
+      )}
     </Box>
   )
 }
@@ -241,7 +257,7 @@ export default function LclClientePage({ params }: { params: { id: string } }) {
 function BackLink() {
   return (
     <Button component={Link} href="/dashboard/lcl-clientes" startIcon={<ArrowBack />} size="small" sx={{ textTransform: 'none', color: 'text.secondary', mb: 1.5, fontWeight: 700 }}>
-      LCL de Clientes
+      Volver
     </Button>
   )
 }

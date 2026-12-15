@@ -57,6 +57,15 @@ export async function clientContainerScope(user: ClienteSesion): Promise<any | n
   return where
 }
 
+/**
+ * `where` de Prisma para los LCL de Clientes (LclShipment) que puede ver este
+ * usuario, o null si ninguno. Mismo alcance que los Contenedores de Clientes:
+ * los dos modelos se acotan por `companyId` / `userId` / empresa MBE.
+ */
+export async function lclClientScope(user: ClienteSesion): Promise<any | null> {
+  return clientContainerScope(user)
+}
+
 /** ¿Este usuario puede ver el contenedor de cliente? */
 export async function canSeeClientContainer(user: ClienteSesion, containerShipmentId: string): Promise<boolean> {
   const scope = await clientContainerScope(user)

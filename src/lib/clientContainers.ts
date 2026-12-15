@@ -24,9 +24,11 @@ export const STATUS_LABEL: Record<ClientContainerStatus, string> = {
   DELIVERED: 'Entregado',
 }
 
-export const DOCUMENT_KINDS = ['BL', 'FACTURA', 'PACKING_LIST', 'CERTIFICADO', 'OTRO'] as const
+export const DOCUMENT_KINDS = ['BL', 'DMCE', 'FORMULARIO', 'FACTURA', 'PACKING_LIST', 'CERTIFICADO', 'OTRO'] as const
 export const DOCUMENT_KIND_LABEL: Record<(typeof DOCUMENT_KINDS)[number], string> = {
   BL: 'BL',
+  DMCE: 'DMCE',
+  FORMULARIO: 'Formulario',
   FACTURA: 'Factura comercial',
   PACKING_LIST: 'Packing list',
   CERTIFICADO: 'Certificado',

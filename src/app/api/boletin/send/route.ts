@@ -6,6 +6,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth-options'
 import { sendEmail } from '@/lib/email'
 import { EMAIL_RE, loadBoletinContainer, recipientsFor } from '@/lib/boletin'
+import { asuntoEmbarque, encabezadosHilo } from '@/lib/hiloEmbarque'
 
 interface SendPayload {
   containerId: string
@@ -17,7 +18,7 @@ interface SendPayload {
 }
 
 interface EmailData {
-  kind: 'MBL' | 'DIRECTO'
+  kind: 'MBL' | 'DIRECTO' | 'LCL'
   containerNumber: string | null
   mblNumber: string
   vessel: string | null
@@ -79,7 +80,7 @@ function buildEmailHtml(data: EmailData): string {
         </div>
         <table style="width:100%;font-size:14px;color:#475569;">
           <tr>
-            <td style="padding:6px 0;"><strong>${data.kind === 'DIRECTO' ? 'BL' : 'MBL'}:</strong> ${esc(data.mblNumber)}</td>
+            <td style="padding:6px 0;"><strong>${data.kind === 'DIRECTO' ? 'BL' : data.kind === 'LCL' ? 'HBL' : 'MBL'}:</strong> ${esc(data.mblNumber)}</td>
             <td style="padding:6px 0;"><strong>Buque:</strong> ${esc(data.vessel || '—')}</td>
           </tr>
           <tr>
@@ -148,6 +149,11 @@ export async function POST(request: NextRequest) {
           where: { id: container.id },
           data: { ...(etdIn !== undefined && { etd: etdIn }), ...(etaIn !== undefined && { eta: etaIn }) },
         })
+      } else if (container.kind === 'LCL') {
+        await prisma.lclShipment.update({
+          where: { id: container.id },
+          data: { ...(etdIn && { departureDate: etdIn }), ...(etaIn && { eta: etaIn }) },
+        })
       } else {
         // En los directos la salida (departureDate) y la ETA son obligatorias.
         await prisma.containerShipment.update({
@@ -183,7 +189,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Ningún cliente de este contenedor tiene correo' }, { status: 400 })
     }
 
-    const subject = `📦 Actualización Contenedor ${container.containerNumber || container.mblNumber} — TP Logistics`
+    // Mismo hilo que el agente: un embarque, una conversación
+    const kindHilo = container.kind === 'DIRECTO' ? 'CONTENEDOR' : container.kind === 'LCL' ? 'LCL' : 'HBL'
+    const subject = asuntoEmbarque({ contenedor: container.containerNumber, numero: container.mblNumber, kind: kindHilo })
+    const hilo = encabezadosHilo(kindHilo, container.id)
     const results: { email: string; success: boolean; error?: string }[] = []
 
     for (const r of recipients) {
@@ -198,7 +207,7 @@ export async function POST(request: NextRequest) {
           status: container.status,
           bookings: r.lines,
         })
-        await sendEmail(r.email, subject, html)
+        await sendEmail(r.email, subject, html, { headers: hilo })
         await prisma.boletinEnvio.create({
           data: {
             lclContainerId: container.id,

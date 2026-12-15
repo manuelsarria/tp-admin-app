@@ -39,7 +39,8 @@ export async function GET(request: NextRequest) {
       omit: { blData: true }, // borrador interno del BL de TP
       include: {
         company: { select: { id: true, name: true, company_id: true } },
-        _count: { select: { documents: true, photos: true } },
+        // El cliente solo cuenta los documentos visibles para él.
+        _count: { select: { documents: isStaffRole(session.user.role) ? true : { where: { visibleToClient: true } }, photos: true } },
       },
       orderBy: [{ eta: 'desc' }],
       take: 500,

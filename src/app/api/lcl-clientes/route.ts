@@ -5,23 +5,29 @@ import type { ClientContainerStatus } from '@prisma/client'
 import { authOptions } from '@/lib/auth-options'
 import { prisma } from '@/lib/prisma'
 import { CLIENT_CONTAINER_STATUSES, STATUS_LABEL, isStaffRole } from '@/lib/clientContainers'
-import { lclShipmentSchema } from '@/lib/lclClients'
+import { LCL_DOCS_VISIBLES_CLIENTE, lclShipmentSchema, sinDatosInternos } from '@/lib/lclClients'
+import { lclClientScope } from '@/lib/cargoPhotoAccess'
 
 export const dynamic = 'force-dynamic'
 
-// GET /api/lcl-clientes?status= — solo ADMIN/WORKER (el cliente ve sus LCL en Cargas).
+// GET /api/lcl-clientes?status= — staff ve todos; el cliente (portal) solo los
+// suyos, sin datos internos (agente que avisó, notas, avisos enviados).
 export async function GET(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isStaffRole(session.user.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const staff = isStaffRole(session.user.role)
+    const scope = await lclClientScope(session.user)
+    if (!scope) return NextResponse.json({ data: [] })
 
     const status = request.nextUrl.searchParams.get('status') as ClientContainerStatus | null
+    const where: any = { AND: [scope] }
+    if (status && CLIENT_CONTAINER_STATUSES.includes(status)) where.AND.push({ status })
     const rows = await prisma.lclShipment.findMany({
-      where: status && CLIENT_CONTAINER_STATUSES.includes(status) ? { status } : {},
+      where,
       include: {
         company: { select: { id: true, name: true, company_id: true } },
-        _count: { select: { documents: true } },
+        _count: { select: { documents: staff ? true : { where: LCL_DOCS_VISIBLES_CLIENTE } } },
         notices: { orderBy: { sentAt: 'desc' }, take: 1, select: { sentAt: true } },
       },
       orderBy: [{ eta: 'desc' }],
@@ -33,12 +39,15 @@ export async function GET(request: NextRequest) {
       : []
     const byUser = new Map(users.map(u => [u.id, u]))
     return NextResponse.json({
-      data: rows.map(({ notices, ...r }) => ({
-        ...r,
-        clientName: r.company?.name ?? (r.userId ? byUser.get(r.userId)?.name : null) ?? null,
-        clientCode: r.company?.company_id ?? (r.userId ? byUser.get(r.userId)?.mailbox : null) ?? null,
-        lastNoticeAt: notices[0]?.sentAt ?? null,
-      })),
+      data: rows.map(({ notices, ...r }) => {
+        const row = {
+          ...r,
+          clientName: r.company?.name ?? (r.userId ? byUser.get(r.userId)?.name : null) ?? null,
+          clientCode: r.company?.company_id ?? (r.userId ? byUser.get(r.userId)?.mailbox : null) ?? null,
+          lastNoticeAt: notices[0]?.sentAt ?? null,
+        }
+        return staff ? row : sinDatosInternos(row)
+      }),
     })
   } catch (error) {
     console.error('GET /api/lcl-clientes error:', error)
